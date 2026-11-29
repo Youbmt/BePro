@@ -145,6 +145,10 @@ TXTBODY='''<header>
 <div class="res" id="tlist"></div>
 <div id="msg" role="status" aria-live="polite"></div>'''
 TO={'tdig': '<section class="panel"><div class="f"><label for="tdir">التحويل</label><select id="tdir"><option value="h">إلى أرقام هندية (٠١٢)</option><option value="e">إلى أرقام إنجليزية (012)</option></select></div></section>', 'tnum': '<section class="panel"><div class="f"><label for="tcur">العملة</label><select id="tcur"><option value="sar">ريال سعودي</option><option value="aed">درهم إماراتي</option><option value="kwd">دينار كويتي</option><option value="egp">جنيه مصري</option><option value="usd">دولار أمريكي</option></select></div></section>'}
+PRIMEJS=r'''$('#fgo').addEventListener('click',()=>{
+  try{const AC=window.AudioContext||window.webkitAudioContext;if(AC){window._ac=window._ac||new AC();window._ac.resume()}}catch(e){}
+  F.files.forEach(f=>{const v=f._pv&&f._pv[1];if(v&&v.tagName==='VIDEO'){v.muted=true;const p=v.play();if(p&&p.catch)p.catch(()=>{})}})},true);
+'''
 PREVJS=r'''const PJW='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
 async function pdfThumb(f,w){
   if(!window.pdfjsLib)return null;
@@ -196,6 +200,7 @@ assert n1==1 and n2==1
 FIL=rep(FIL,"}catch(e){$('#fres').replaceChildren();note(","}catch(e){$('#fres').replaceChildren();if(e&&e.message&&!e.u&&e.message!=='range'){const d=el('div','mt',e.message);d.dir='ltr';$('#fres').append(d)}note(")
 FIL=rep(FIL,"/^(video|audio)\\//.test(f.type)","(/^(video|audio)\\//.test(f.type)||/\\.(mp4|mov|m4v|webm|mkv|avi|3gp|mp3|wav|m4a|aac|ogg|opus|flac)$/i.test(f.name))")
 FIL+=PREVJS
+FIL+=PRIMEJS
 FIL+=P2W
 FIL+="\nObject.assign(FT,window.VFT||{});\nfsetup(document.body.dataset.mode);\n"
 # slug, mode, kind, h1, desc
@@ -213,7 +218,7 @@ P=[
 ('compress-video','vcompress','vid','ضغط الفيديو','قلّل حجم الفيديو مع التحكم بمستوى الضغط والدقة.'),
 ('video-to-gif','vgif','vid','فيديو إلى GIF','حوّل مقطعاً من الفيديو إلى GIF متحرك.'),
 ('trim-video','vtrim','vid','قص الفيديو','اقتطع جزءاً من الفيديو بتحديد البداية والنهاية.'),
-('mute-video','vmute','vid','إزالة الصوت من الفيديو','احذف الصوت من الفيديو بدون إعادة ترميز.'),
+('mute-video','vmute','vid','إزالة الصوت من الفيديو','احذف الصوت من الفيديو واحصل على نسخة صامتة.'),
 ('convert-video','vconv','vid','تحويل صيغة الفيديو','حوّل الفيديو بين صيغتي MP4 وWebM.'),
 ('pdf-to-word','towrd','file','PDF إلى Word','حوّل نص ملف PDF إلى مستند Word قابل للتحرير.'),
 ('remove-watermark','wm','wm','إزالة العلامة المائية من الصور','امسح شعاراً أو علامة مائية من صورتك بتحديد المنطقة.'),
@@ -292,7 +297,75 @@ window.VID={
  async vmute(f){return[await vrun(f,[],['-an','-c:v','copy'],'out'+ext(f),f.type||'video/mp4'),nm(f,'-muted'+ext(f))]},
  async vconv(f){const x=$('#vt').value;return[await vrun(f,[],x==='mp4'?['-c:v','libx264','-preset','veryfast','-crf','23','-c:a','aac']:['-c:v','libvpx','-b:v','1M','-c:a','libopus'],'out.'+x,'video/'+x),nm(f,'.'+x)]}};
 """.replace("__VFT__",json.dumps(VFT,ensure_ascii=False))
+NATIVEJS=r'''
+const VM=['video/mp4;codecs=avc1.42E01E,mp4a.40.2','video/mp4','video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm'];
+const canRec=()=>!!(window.MediaRecorder&&MediaRecorder.isTypeSupported);
+const pickMime=w=>{const l=w==='webm'?VM.filter(m=>m.includes('webm')):w==='mp4'?VM.filter(m=>m.includes('mp4')):VM;return l.find(m=>MediaRecorder.isTypeSupported(m))||null};
+const once=(el,ev)=>new Promise(r=>el.addEventListener(ev,r,{once:true}));
+const seek=async(v,t)=>{if(Math.abs(v.currentTime-t)<0.01)return;v.currentTime=t;await once(v,'seeked')};
+async function vget(f){
+  let v=f._pv&&f._pv[1];
+  if(!(v&&v.tagName==='VIDEO')){v=document.createElement('video');v.playsInline=true;v.src=URL.createObjectURL(f);f._pv=[null,v]}
+  v.controls=false;v.loop=false;v.preload='auto';
+  if(v.readyState<1)await new Promise((ok,no)=>{v.onloadedmetadata=ok;v.onerror=()=>no(new Error('video load'))});
+  if(!isFinite(v.duration)){v.currentTime=1e7;await once(v,'timeupdate');v.currentTime=0}
+  return v}
+function vaudio(v){
+  const AC=window.AudioContext||window.webkitAudioContext,ac=window._ac||(window._ac=new AC());ac.resume();
+  if(!v._src)v._src=ac.createMediaElementSource(v);
+  const d=ac.createMediaStreamDestination();v._src.disconnect();v._src.connect(d);return d.stream.getAudioTracks()}
+function vback(v){try{v._src.disconnect();v._src.connect(window._ac.destination)}catch(e){}}
+function vfill(ctx,x,y,w,h,W,H){
+  x=Math.max(1,x);y=Math.max(1,y);w=Math.min(w,W-x-1);h=Math.min(h,H-y-1);if(w<2||h<2)return;
+  const id=ctx.getImageData(x-1,y-1,w+2,h+2),D=id.data,S=w+2,P=(i,j)=>(j*S+i)*4;
+  for(let j=1;j<=h;j++)for(let i=1;i<=w;i++){
+    const t=i/(w+1),s=j/(h+1),L=P(0,j),R=P(w+1,j),T=P(i,0),B=P(i,h+1),a=1/Math.min(i,w+1-i),b=1/Math.min(j,h+1-j),o=P(i,j);
+    for(let c=0;c<3;c++)D[o+c]=((D[L+c]*(1-t)+D[R+c]*t)*a+(D[T+c]*(1-s)+D[B+c]*s)*b)/(a+b)}
+  ctx.putImageData(id,x-1,y-1)}
+async function rec(f,o){
+  if(!canRec()||!pickMime())throw Object.assign(new Error('norec'),{u:'متصفحك لا يدعم هذه الأداة. جرّب Chrome أو Safari حديثاً.'});
+  const want=o.want;let mt=pickMime(want);
+  if(want&&!mt){mt=pickMime();note('المتصفح لا يدعم تسجيل MP4، فتم الإنشاء بصيغة WebM.')}
+  const v=await vget(f),W=o.w||v.videoWidth,H=o.h||v.videoHeight,t0=o.start||0,t1=Math.min(o.end||v.duration,v.duration);
+  const c=document.createElement('canvas');c.width=W;c.height=H;const x=c.getContext('2d',{willReadFrequently:true}),cs=c.captureStream(30);
+  if(o.audio!==false)vaudio(v).forEach(t=>cs.addTrack(t));
+  const rc=new MediaRecorder(cs,o.bps?{mimeType:mt,videoBitsPerSecond:o.bps}:{mimeType:mt}),ch=[],box=document.querySelector('#fres .mt');
+  rc.ondataavailable=e=>{if(e.data&&e.data.size)ch.push(e.data)};
+  const stopped=new Promise(r=>rc.onstop=r),draw=()=>{if(o.draw)o.draw(x,v,W,H);else x.drawImage(v,0,0,W,H)};
+  v.pause();await seek(v,t0);v.muted=o.audio===false;v.playbackRate=o.rate||1;
+  draw();rc.start(500);await v.play();
+  const limit=Date.now()+((t1-t0)/(o.rate||1))*1000+20000;
+  await new Promise(res=>{let d=false;const end=()=>{if(!d){d=true;clearInterval(iv);res()}},iv=setInterval(()=>{if(v.ended||v.currentTime>=t1-0.03||(v.paused&&v.currentTime>0)||Date.now()>limit)end()},120);v.addEventListener('ended',end,{once:true});const tick=()=>{if(d)return;
+    if(v.ended||v.currentTime>=t1-0.03||Date.now()>limit){end();return}
+    draw();if(box)box.textContent='جارٍ المعالجة '+Math.min(99,Math.round((v.currentTime-t0)/(t1-t0)*100))+'%';
+    v.requestVideoFrameCallback?v.requestVideoFrameCallback(tick):requestAnimationFrame(tick)};tick()});
+  draw();v.pause();await new Promise(r=>setTimeout(r,150));rc.stop();await stopped;vback(v);
+  return{blob:new Blob(ch,{type:mt.split(';')[0]}),ext:mt.includes('mp4')?'mp4':'webm'}}
+const ex=(f,s,r)=>nm(f,s+'.'+r.ext);
+Object.assign(VID,{
+ async vcompress(f){const v=await vget(f),H=Math.min(+$('#vh').value,v.videoHeight),W=Math.round(v.videoWidth*H/v.videoHeight/2)*2,k=({26:.07,30:.045,35:.025})[$('#vc').value]||.045;
+  const r=await rec(f,{w:W,h:H,bps:Math.round(W*H*30*k)});return[r.blob,ex(f,'-compressed',r)]},
+ async vtrim(f){const s=+$('#vs').value||0,e=+$('#ve').value||0;if(e<=s)throw Object.assign(new Error('u'),{u:'يجب أن تكون النهاية بعد البداية.'});
+  const r=await rec(f,{start:s,end:e});return[r.blob,ex(f,'-trimmed',r)]},
+ async vmute(f){const r=await rec(f,{audio:false});return[r.blob,ex(f,'-muted',r)]},
+ async vspeed(f){const s=+$('#vsp').value,r=await rec(f,{rate:s});return[r.blob,ex(f,'-speed'+s,r)]},
+ async vconv(f){const r=await rec(f,{want:$('#vt').value});return[r.blob,ex(f,'',r)]},
+ async vrot(f){const o=$('#vro').value,v=await vget(f),w=v.videoWidth,h=v.videoHeight,sw=o==='transpose=1'||o==='transpose=2',W=sw?h:w,H=sw?w:h;
+  const dr=x=>{x.save();if(o==='transpose=1'){x.translate(W,0);x.rotate(Math.PI/2)}else if(o==='transpose=2'){x.translate(0,H);x.rotate(-Math.PI/2)}else if(o==='hflip'){x.translate(W,0);x.scale(-1,1)}else if(o==='vflip'){x.translate(0,H);x.scale(1,-1)}else{x.translate(W,H);x.rotate(Math.PI)}x.drawImage(v,0,0,w,h);x.restore()};
+  const r=await rec(f,{w:W,h:H,draw:dr});return[r.blob,ex(f,'-rotated',r)]},
+ async vwm(f){const v=await vget(f),w=v.videoWidth,h=v.videoHeight,p=$('#vwp').value,rw=Math.max(8,Math.round(w*(+$('#vww').value||20)/100)),rh=Math.max(8,Math.round(h*(+$('#vwh').value||10)/100)),rx=p[1]==='l'?2:w-rw-2,ry=p[0]==='t'?2:h-rh-2;
+  const r=await rec(f,{draw:x=>{x.drawImage(v,0,0,w,h);vfill(x,rx,ry,rw,rh,w,h)}});return[r.blob,ex(f,'-clean',r)]},
+ async vshot(f){const v=await vget(f);v.pause();await seek(v,Math.min(+$('#vts').value||0,v.duration||0));
+  const c=document.createElement('canvas');c.width=v.videoWidth;c.height=v.videoHeight;c.getContext('2d').drawImage(v,0,0);
+  return[await new Promise(r=>c.toBlob(r,'image/png')),nm(f,'-frame.png')]},
+ async vgif(f){const v=await vget(f);v.pause();
+  const fps=+$('#vr').value||12,w=Math.min(+$('#vw').value||480,v.videoWidth),h=Math.round(v.videoHeight*w/v.videoWidth),n=Math.max(1,Math.min(Math.floor(Math.min(v.duration,10)*fps),150)),fr=[],c=document.createElement('canvas');
+  c.width=w;c.height=h;const x=c.getContext('2d',{willReadFrequently:true}),box=document.querySelector('#fres .mt');
+  for(let i=0;i<n;i++){await seek(v,i/fps);x.drawImage(v,0,0,w,h);fr.push(x.getImageData(0,0,w,h).data);if(box)box.textContent='جارٍ المعالجة '+Math.round(i/n*100)+'%'}
+  return[gif(fr,w,h,Math.round(1000/fps)),nm(f,'.gif')]}});
+'''
 VIDJS+="\nVID.vmp3=VID.vextract;\n"
+VIDJS+=NATIVEJS
 VOPT='''
   <div class="row" data-fm="vextract vmp3"><div class="f"><label for="vf">صيغة الصوت</label><select id="vf"><option value="mp3">MP3</option><option value="m4a">M4A (AAC)</option><option value="ogg">OGG</option><option value="opus">Opus</option><option value="flac">FLAC</option><option value="wav">WAV</option></select></div><div class="f"><label for="vb">الجودة (kbps)</label><select id="vb"><option value="128">128</option><option value="192" selected>192</option><option value="320">320</option></select></div></div>
   <div class="row" data-fm="vcompress"><div class="f"><label for="vc">مستوى الضغط</label><select id="vc"><option value="26">خفيف (جودة أعلى)</option><option value="30" selected>متوسط</option><option value="35">قوي (حجم أصغر)</option></select></div><div class="f"><label for="vh">أقصى ارتفاع</label><select id="vh"><option value="1080">1080p</option><option value="720" selected>720p</option><option value="480">480p</option><option value="360">360p</option></select></div></div>
@@ -478,7 +551,8 @@ for s,m,k,h1,d in P:
         b=rep(fil,'<h1 id="ft"></h1>','<h1 id="ft">%s</h1>'%h1);b=rep(b,'<p class="sub" id="fd"></p>','<p class="sub" id="fd">%s</p>'%d)
         if k=='vid':
             b=re.sub(r'(<section class="panel" id="fopt" hidden>.*?)(</section>)',lambda x:x.group(1)+VOPT+x.group(2),b,count=1,flags=re.S)
-            libs,sc=SF,tag('common','video','files')
+            if m not in('vextract','vmp3','vshot','vgif'):b=b.replace('<button class="btn" id="fgo"','<p class="hint">تتم المعالجة بسرعة تشغيل الفيديو نفسها تقريباً. أبقِ هذه الصفحة مفتوحة والشاشة مضيئة حتى تنتهي.</p>\n<button class="btn" id="fgo"',1)
+            libs,sc=(SF if m in('vextract','vmp3') else ''),tag('common','video','files')
         else:
             libs,sc=SJ+('\n'+SP if m.startswith('pdf') else '')+('\n'+SPJ if (m in('towrd','p2img','p2cmp','topdf') or m.startswith('pdf')) else ''),tag('common','files')
     b=b.replace('href="#home"','href="/"')+'\n'+FAQ+'\n'+others
