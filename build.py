@@ -420,6 +420,8 @@ def page(slug,mode,title,desc,body,libs,scripts):
 {FONT}
 <link rel="stylesheet" href="/assets/style.css">
 {libs}
+<script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-4464396531055969"
+     crossorigin="anonymous"></script>
 </head>
 <body data-mode="{mode}">
 <div class="wrap">
